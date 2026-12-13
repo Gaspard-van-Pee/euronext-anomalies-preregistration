@@ -11,7 +11,7 @@ le disque ; les lignes lues restent en mémoire le temps du calcul.
 
 Utilisation
     python extraction_couverture_ibes.py --test    vérifie l'installation et le calcul, sans connexion
-    python extraction_couverture_ibes.py           extraction complète (une approbation Duo est demandée)
+    python extraction_couverture_ibes.py           extraction complète (connexion à valider sur le téléphone)
 
 Fichiers produits dans le dossier « sortie_ibes » :
     couverture_par_societe_mois.csv   comptages par ticker I/B/E/S et par mois
@@ -30,7 +30,7 @@ import sys
 import numpy as np
 import pandas as pd
 
-VERSION = "1.0 du 14 décembre 2026"
+VERSION = "1.1 du 14 décembre 2026"
 MOIS_MIN = (2008, 6)      # premier mois rapporté : contrôle de juin 2008 (protocole, section 11)
 MOIS_MAX = (2025, 12)     # dernier mois de la série
 DEBUT_LECTURE = "2007-07-01"   # début de la fenêtre de 12 mois qui se termine en juin 2008
@@ -295,7 +295,7 @@ def extraire(sortie, utilisateur):
         sql = (f"select ticker, estimator, analys, anndats, revdats from ibes.{detail} "
                f"where ticker in ({lot}) and fpi = '1' {filtre_mesure} "
                f"and anndats <= '{FIN_LECTURE}' "
-               f"and (revdats >= '{DEBUT_LECTURE}' or (revdats is null and anndats >= '{DEBUT_LECTURE}'))")
+               f"and (anndats >= '{DEBUT_LECTURE}' or revdats >= '{DEBUT_LECTURE}')")
         brut = db.raw_sql(sql, date_cols=["anndats", "revdats"])
         if len(brut):
             for c in ["ticker", "estimator", "analys"]:
