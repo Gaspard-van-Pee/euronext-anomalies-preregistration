@@ -30,7 +30,7 @@ import sys
 import numpy as np
 import pandas as pd
 
-VERSION = "1.2 du 16 décembre 2026"
+VERSION = "1.3 du 16 décembre 2026"
 MOIS_MIN = (2008, 6)      # premier mois rapporté : contrôle de juin 2008 (protocole, section 11)
 MOIS_MAX = (2025, 12)     # dernier mois de la série
 DEBUT_LECTURE = "2007-07-01"   # début de la fenêtre de 12 mois qui se termine en juin 2008
@@ -122,9 +122,9 @@ def compter(brut):
     for nom, cle, fin in [("courtiers_annonce", "estimator", "ma"),
                           ("courtiers_actifs", "estimator", "mr"),
                           ("analystes_annonce", "analys", "ma")]:
-        s_ = b.dropna(subset=[cle])
-        d = pd.DataFrame({"ticker": s_["ticker"], cle: s_[cle],
-                          "deb": s_["ma"], "fin": s_[fin] + 11}).drop_duplicates()
+        sel = b.dropna(subset=[cle])
+        d = pd.DataFrame({"ticker": sel["ticker"], cle: sel[cle],
+                          "deb": sel["ma"], "fin": sel[fin] + 11}).drop_duplicates()
         d = fusionner(d, ["ticker", cle])
         lignes = etendre(d, ["ticker", cle])
         res.append(lignes.groupby(["ticker", "m"]).size().rename(nom))
@@ -272,11 +272,14 @@ def extraire(sortie, utilisateur):
 
     # Identifiants des sociétés internationales et codes pays. ibes.id ne sert qu'en l'absence
     # d'ibes.idsum : les deux premiers caractères de son champ cusip n'indiquent pas toujours le pays.
-    sources, tickers, ident_garde = [], set(), []
+    tickers, ident_garde = set(), []
     for t in (["idsum"] if "idsum" in colonnes else ["id"]):
         cols = colonnes[t]
         champs = [c for c in ["ticker", "cusip", "oftic", "cname", "country", "usfirm"] if c in cols]
         ident = db.raw_sql(f"select distinct {', '.join(champs)} from ibes.{t}")
+        for c in ["ticker", "cusip", "oftic", "cname", "country"]:
+            if c in ident.columns:
+                ident[c] = ident[c].map(lambda x: x.strip() if isinstance(x, str) else x)
         if "usfirm" in ident.columns:   # filtre fait ici : le type de la colonne varie selon les tables
             ident = ident[pd.to_numeric(ident["usfirm"], errors="coerce") == 0].drop(columns=["usfirm"])
         if "country" in ident.columns:
@@ -296,11 +299,10 @@ def extraire(sortie, utilisateur):
         garde["source"] = t
         ident_garde.append(garde)
         tickers |= set(garde["ticker"].dropna().astype(str))
-        sources.append(t)
         journal.append(f"  {garde['ticker'].nunique()} tickers retenus dans ibes.{t}")
 
-    valides = sorted(t for t in tickers if re.fullmatch(r"[A-Za-z0-9@&.\-]+", t))
-    journal.append(f"Tickers retenus, toutes sources : {len(valides)}"
+    valides = sorted(t for t in tickers if re.fullmatch(r"[!-~]+", t))   # caractères imprimables, sans espace
+    journal.append(f"Tickers retenus : {len(valides)}"
                    + (f" ({len(tickers) - len(valides)} écartés pour caractères inattendus)" if len(valides) < len(tickers) else ""))
     tickers = valides
     if len(tickers) < 300:

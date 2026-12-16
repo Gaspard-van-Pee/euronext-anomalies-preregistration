@@ -1,6 +1,6 @@
 # Extraction de la couverture analyste I/B/E/S (WRDS)
 
-Script : `extraction_couverture_ibes.py`, version 1.2 du 16 décembre 2026.
+Script : `extraction_couverture_ibes.py`, version 1.3 du 16 décembre 2026.
 
 ## Ce que fait le script
 
@@ -28,7 +28,7 @@ Le message « Test réussi » doit s'afficher.
 python extraction_couverture_ibes.py
 ```
 
-Saisissez votre identifiant et votre mot de passe WRDS, puis validez la connexion sur votre téléphone. Si la bibliothèque propose de créer un fichier `.pgpass`, vous pouvez répondre non. L'extraction devrait prendre quelques minutes.
+Saisissez votre identifiant et votre mot de passe WRDS, puis validez la connexion sur votre téléphone. Si la bibliothèque propose de créer un fichier `.pgpass`, vous pouvez répondre non. L'extraction peut durer de quelques minutes à une demi-heure ; l'avancement s'affiche lot par lot.
 
 ## Fichiers à renvoyer
 
