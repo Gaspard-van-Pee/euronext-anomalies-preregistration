@@ -30,7 +30,7 @@ import sys
 import numpy as np
 import pandas as pd
 
-VERSION = "1.1 du 14 décembre 2026"
+VERSION = "1.2 du 16 décembre 2026"
 MOIS_MIN = (2008, 6)      # premier mois rapporté : contrôle de juin 2008 (protocole, section 11)
 MOIS_MAX = (2025, 12)     # dernier mois de la série
 DEBUT_LECTURE = "2007-07-01"   # début de la fenêtre de 12 mois qui se termine en juin 2008
@@ -38,7 +38,11 @@ FIN_LECTURE = "2025-12-31"
 TABLES_DETAIL = ["detu_epsint", "det_epsint"]   # non ajustée de préférence ; les comptages n'en dépendent pas
 TAILLE_LOT = 300
 
-# Sociétés repères : elles servent seulement à reconnaître le code pays utilisé par I/B/E/S.
+# Codes pays de la colonne country d'ibes.idsum, relevés le 16 décembre 2026 dans le diagnostic
+# de la version 1.1. Les sociétés repères servent à les confirmer : chaque code doit être le plus
+# fréquent parmi les lignes repères de son pays.
+CODES_PAYS = {"Belgique": "EB", "France": "EF", "Pays-Bas": "EN", "Portugal": "EP", "Luxembourg": "EL"}
+# Sociétés repères. Sans ibes.idsum, elles servent aussi à retrouver le code pays dans ibes.id.
 REPERES = {
     "Belgique": [r"^UCB\b", r"^SOLVAY", r"^AGEAS", r"^COLRUYT", r"^ACKERMANS"],
     "France": [r"^TOTAL", r"^L.?OREAL", r"^DANONE", r"^MICHELIN", r"^SCHNEIDER EL"],
@@ -166,6 +170,15 @@ def test():
     assert bornes.loc["T1", "premier_mois_ibes"] == "2007-01"
     vide, _ = compter(brut.iloc[0:0])
     assert vide.empty
+    # Codes pays : des filiales cotées ailleurs (Gabon, Sénégal, Suisse) ne doivent pas tromper le contrôle.
+    ident = pd.DataFrame({"cname": ["UCB SA", "SOLVAY SA", "TOTAL SA", "TOTAL GABON", "TOTAL SENEGAL",
+                                    "MICHELIN FIN B", "TOTAL ACCESS", "L'OREAL", "HEINEKEN NV", "GALP ENERGIA", "APERAM"],
+                          "code": ["EB", "EB", "EF", "KG", "SE", "ES", "FT", "EF", "EN", "EP", "EL"]})
+    trouves, manquants = codes_pays(ident, "code", [], CODES_PAYS)
+    assert trouves == CODES_PAYS and not manquants
+    ident.loc[ident.cname == "L'OREAL", "code"] = "KG"
+    trouves, manquants = codes_pays(ident, "code", [], CODES_PAYS)
+    assert "France" not in trouves and len(manquants) == 1
     print("Test réussi : installation correcte et comptages conformes aux cas prévus.")
 
 
@@ -187,8 +200,8 @@ def arret(sortie, texte):
     sys.exit(1)
 
 
-def codes_pays(ident, colonne_code, journal):
-    """Retrouve, pour chaque pays, le code utilisé dans `colonne_code`, à partir des sociétés repères."""
+def codes_pays(ident, colonne_code, journal, attendus=None):
+    """Confirme (attendus donnés) ou retrouve, pour chaque pays, le code utilisé dans `colonne_code`."""
     noms = ident["cname"].fillna("").str.upper()
     trouves, manquants = {}, []
     for pays, motifs in REPERES.items():
@@ -201,6 +214,15 @@ def codes_pays(ident, colonne_code, journal):
             manquants.append(pays)
             continue
         freq = codes.value_counts()
+        if attendus:
+            code, n = attendus[pays], int(freq.get(attendus[pays], 0))
+            journal.append(f"  {pays} : code « {code} » ({n} lignes repères sur {freq.sum()} ; "
+                           f"code le plus fréquent parmi elles : « {freq.index[0]} », {freq.iloc[0]} lignes)")
+            if n < freq.iloc[0]:
+                manquants.append(f"{pays} (code « {code} » non confirmé)")
+            else:
+                trouves[pays] = code
+            continue
         part = freq.iloc[0] / freq.sum()
         journal.append(f"  {pays} : code « {freq.index[0]} » ({freq.iloc[0]} lignes repères sur {freq.sum()}, part {part:.0%})")
         if part < 0.5:
@@ -248,11 +270,10 @@ def extraire(sortie, utilisateur):
         arret(sortie, "\n".join(diag + [f"Colonnes manquantes dans ibes.{detail} : {sorted(requis - colonnes[detail])}"]))
     journal.append(f"Table detail : ibes.{detail}")
 
-    # Identifiants des sociétés internationales et codes pays.
+    # Identifiants des sociétés internationales et codes pays. ibes.id ne sert qu'en l'absence
+    # d'ibes.idsum : les deux premiers caractères de son champ cusip n'indiquent pas toujours le pays.
     sources, tickers, ident_garde = [], set(), []
-    for t in ["idsum", "id"]:
-        if t not in colonnes:
-            continue
+    for t in (["idsum"] if "idsum" in colonnes else ["id"]):
         cols = colonnes[t]
         champs = [c for c in ["ticker", "cusip", "oftic", "cname", "country", "usfirm"] if c in cols]
         ident = db.raw_sql(f"select distinct {', '.join(champs)} from ibes.{t}")
@@ -265,13 +286,12 @@ def extraire(sortie, utilisateur):
             ident["code"] = ident["cusip"].astype(str).str[:2]
             origine = "les deux premiers caractères du champ cusip"
         journal.append(f"ibes.{t} : {len(ident)} lignes d'identifiants internationales ; code pays lu dans {origine}")
-        trouves, manquants = codes_pays(ident, "code", journal)
+        trouves, manquants = codes_pays(ident, "code", journal,
+                                        CODES_PAYS if "country" in ident.columns else None)
         diag.append(f"\nibes.{t}, codes rencontrés (code, lignes, exemples) :\n{tableau_codes(ident, 'code')}")
         if manquants:
             journal.append(f"  pays non reconnus dans ibes.{t} : {', '.join(manquants)}")
-            if t == "idsum" or not sources:
-                arret(sortie, "\n".join(diag + journal))
-            continue
+            arret(sortie, "\n".join(diag + journal))
         garde = ident[ident["code"].isin(trouves.values())].copy()
         garde["source"] = t
         ident_garde.append(garde)

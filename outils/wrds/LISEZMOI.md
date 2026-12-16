@@ -1,6 +1,6 @@
 # Extraction de la couverture analyste I/B/E/S (WRDS)
 
-Script : `extraction_couverture_ibes.py`, version 1.1 du 14 décembre 2026.
+Script : `extraction_couverture_ibes.py`, version 1.2 du 16 décembre 2026.
 
 ## Ce que fait le script
 
