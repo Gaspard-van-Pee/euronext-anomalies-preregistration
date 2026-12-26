@@ -19,7 +19,7 @@ except ImportError:
     import refinitiv.data as ld
 
 RADIEES = ["SCFI.BR^H13", "BEUK.BR^F16", "FNG.BR^D22", "HAMO.BR^H22", "MITRA.BR^I24"]
-ACTIVES = ["UCB.BR", "ATEB.BR", "ROUL.BR", "AIR.PA", "ALJXR.PA", "ASML.AS", "GALP.LS"]
+ACTIVES = ["UCB.BR", "ATEO.BR", "RLRT.BR", "AIR.PA", "ALJXR.PA", "ASML.AS", "GALP.LS"]
 QUOTIDIENS = ["TR.PriceClose.date", "TR.PriceClose", "TR.Volume", "TR.HIGHPRICE", "TR.LOWPRICE",
               "TR.TotalReturn", "TR.CompanyMarketCap"]
 FIXES = ["TR.ISIN", "TR.CommonName", "TR.ExchangeMarketIdCode", "TR.FOFirstTradingDate", "TR.IPODate",
