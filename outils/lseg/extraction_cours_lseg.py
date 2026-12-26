@@ -4,8 +4,12 @@ Projet « Anomalies et MiFID II sur Euronext », protocole V5.15, section 3 ; di
 champs établis par les pilotes du 26 décembre 2026 (journal, entrée 45).
 
 Pour chaque cotation, du 1er janvier 2007 au 31 décembre 2025 :
-  cours_brut, volume_brut  cours de clôture et nombre de titres échangés tels qu'ils ont été traités ce jour-là
-                           (ld.get_history, TRDPRC_1 et ACVOL_UNS, adjustments="unadjusted") ;
+  cloture_officielle       cours de clôture officiel du jour, non ajusté (ld.get_history, OFF_CLOSE,
+                           adjustments="unadjusted") ;
+  dernier_cours            dernier cours traité, non ajusté (TRDPRC_1), quand LSEG le fournit ;
+  volume_brut              nombre de titres échangés ce jour-là, non ajusté (ACVOL_UNS) ;
+  montant_brut             montant échangé ce jour-là dans la devise de cotation (TRNOVR_UNS), pour contrôle ;
+  cours_brut               cloture_officielle, à défaut dernier_cours (journal, entrée 46) ;
   rend_total               rendement total du jour, en % (TR.TotalReturn) ;
   capi                     capitalisation boursière du jour (TR.CompanyMarketCap).
 Chaque champ est lu avec sa propre date. LSEG recopie le dernier cours connu, avec sa date d'origine, les jours
@@ -37,7 +41,9 @@ DEBUT, FIN = "2007-01-01", "2025-12-31"
 TAILLE_LOT = 20
 ESSAIS = 3
 CHAMPS_TR = ["TR.TotalReturn.date", "TR.TotalReturn", "TR.CompanyMarketCap.date", "TR.CompanyMarketCap"]
-COLONNES = ["RIC", "date", "cours_brut", "volume_brut", "rend_total", "capi"]
+CHAMPS_HIST = ["OFF_CLOSE", "TRDPRC_1", "ACVOL_UNS", "TRNOVR_UNS"]
+COLONNES = ["RIC", "date", "cloture_officielle", "dernier_cours", "volume_brut", "montant_brut", "cours_brut",
+            "rend_total", "capi"]
 DIVISIONS = [("DAST.PA", "2021-07-07", 5), ("EUFI.PA", "2020-11-19", 10)]
 
 
@@ -64,20 +70,20 @@ def propre(d, nom):
     d = d.copy()
     d.columns = ["date", nom]
     d["date"] = pd.to_datetime(d["date"], errors="coerce")
+    d[nom] = pd.to_numeric(d[nom], errors="coerce").astype("float64")
     return d.dropna(subset=["date"]).drop_duplicates("date", keep="first").set_index("date")
 
 
 def historique(ric, debut=DEBUT, fin=FIN):
-    h = ld.get_history(universe=ric, fields=["TRDPRC_1", "ACVOL_UNS"], interval="daily",
+    h = ld.get_history(universe=ric, fields=CHAMPS_HIST, interval="daily",
                        start=debut, end=fin, adjustments="unadjusted")
     return mise_en_forme_historique(h)
 
 
 def mise_en_forme_historique(h):
-    h = h.copy()
-    if {"TRDPRC_1", "ACVOL_UNS"} <= set(h.columns):
-        h = h[["TRDPRC_1", "ACVOL_UNS"]]
-    h.columns = ["cours_brut", "volume_brut"]
+    h = h.reindex(columns=CHAMPS_HIST).apply(pd.to_numeric, errors="coerce").astype("float64")
+    h.columns = ["cloture_officielle", "dernier_cours", "volume_brut", "montant_brut"]
+    h["cours_brut"] = h["cloture_officielle"].fillna(h["dernier_cours"])
     h.index = pd.to_datetime(h.index).normalize()
     h.index.name = "date"
     return h[~h.index.duplicated(keep="first")]
@@ -88,9 +94,13 @@ def rendement_et_capi(ric, debut=DEBUT, fin=FIN):
     return propre(d.iloc[:, [1, 2]], "rend_total"), propre(d.iloc[:, [3, 4]], "capi")
 
 
+def nombre(x):
+    return float(x) if pd.notna(x) else float("nan")
+
+
 def lot_groupe(rics):
     """Un appel pour tout le lot ; renvoie un dictionnaire par cotation, et la liste des cotations à reprendre seules."""
-    h = ld.get_history(universe=rics, fields=["TRDPRC_1", "ACVOL_UNS"], interval="daily",
+    h = ld.get_history(universe=rics, fields=CHAMPS_HIST, interval="daily",
                        start=DEBUT, end=FIN, adjustments="unadjusted")
     d = ld.get_data(rics, CHAMPS_TR, parameters={"SDate": DEBUT, "EDate": FIN, "Frq": "D"})
     if not isinstance(h.columns, pd.MultiIndex):
@@ -120,7 +130,7 @@ def cotation(ric):
         valeur, erreur = avec_essais(fonction, ric)
         if erreur:
             erreurs.append(f"{nom} : {erreur}")
-            valeur = (pd.DataFrame(columns=["cours_brut", "volume_brut"], index=pd.DatetimeIndex([], name="date"))
+            valeur = (pd.DataFrame(columns=COLONNES[2:7], index=pd.DatetimeIndex([], name="date"))
                       if fonction is historique else
                       (pd.DataFrame(columns=["rend_total"], index=pd.DatetimeIndex([], name="date")),
                        pd.DataFrame(columns=["capi"], index=pd.DatetimeIndex([], name="date"))))
@@ -150,9 +160,9 @@ def controle_d42():
                                  (j + pd.Timedelta(days=10)).strftime("%Y-%m-%d"))
         h["vol_euros"] = h["cours_brut"] * h["volume_brut"]
         avant, apres = h[h.index < j].tail(20), h[h.index >= j].head(20)
-        saut_cours = apres["cours_brut"].iloc[0] / avant["cours_brut"].iloc[-1]
-        rapport_vol = apres["vol_euros"].median() / avant["vol_euros"].median()
-        rend_jour = r["rend_total"].get(j, float("nan"))
+        saut_cours = nombre(apres["cours_brut"].iloc[0] / avant["cours_brut"].iloc[-1])
+        rapport_vol = nombre(apres["vol_euros"].median() / avant["vol_euros"].median())
+        rend_jour = nombre(r["rend_total"].get(j, float("nan")))
         ok = (0.8 / parite < saut_cours < 1.25 / parite) and (1 / 3 < rapport_vol < 3) and abs(rend_jour) < 30
         reussi &= bool(ok)
         noter(f"  {ric} division par {parite} le {jour} : cours brut le jour même / la veille = {saut_cours:.4f} "
