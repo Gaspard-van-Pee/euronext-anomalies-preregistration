@@ -19,9 +19,11 @@ Aucune donnée de cours ni de rendement n'est lue. Le script lit les fiches des 
       Amsterdam, par exemple) marquent des lignes ordinaires et sont gardées ;
   R6  émetteur : IssuerOAPermID (à défaut, PermID de la cotation) ; une société cotée sur plusieurs places
       est rattachée à la place de son pays d'émission (préfixe de l'ISIN), sinon à sa ligne la plus longue.
+Version 1.1 (journal, entrée 45) : les lignes techniques gardées par R5 faute d'autre ligne pour l'émetteur sont
+tranchées à la main dans verifications_manuelles_v1.csv (décision « garder » ou « ecarter », avec le motif).
 
 Utilisation :  python construire_univers.py DOSSIER_EXTRACTION DOSSIER_SORTIE [--strict]
-Fichiers produits (hors Git) : univers_lignes_v1.csv, univers_emetteurs_v1.csv, univers_bilan_v1.txt.
+Fichiers produits (hors Git) : univers_lignes_v1.1.csv, univers_emetteurs_v1.1.csv, univers_bilan_v1.1.txt.
 """
 
 import os
@@ -37,6 +39,8 @@ TYPES = {"Ordinary Share", "Fully Paid Ordinary Share"}
 TYPES_DOMESTIQUES = {"Dutch Certificate", "Stapled Security"}
 PAYS = ("NL", "BE", "FR", "PT")
 DEBUT = pd.Timestamp("2008-01-01")
+VERSION = "1.1"
+VERIFICATIONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "verifications_manuelles_v1.csv")
 
 
 def charger(dossier):
@@ -77,6 +81,15 @@ def construire(d, bilan, strict=False):
     bilan.append(f"  R5 lignes techniques : {int(tech.sum())} écartées, dont {int(orphelines.sum())} "
                  f"gardées faute d'autre ligne pour l'émetteur (à vérifier à la main)")
     u = u[~tech | orphelines].copy()
+    v = pd.read_csv(VERIFICATIONS).set_index("RIC")["decision"]
+    orph = u.loc[u["ligne_technique"], "RIC"]
+    sans_decision = sorted(set(orph) - set(v.index))
+    if sans_decision:
+        sys.exit("Lignes techniques sans décision dans " + VERIFICATIONS + " : " + ", ".join(sans_decision))
+    ecart = u["RIC"].map(v).eq("ecarter")
+    bilan.append(f"  Vérification manuelle des lignes gardées : {int(ecart.sum())} écartées, "
+                 f"{int(u['ligne_technique'].sum() - ecart.sum())} gardées")
+    u = u[~ecart].copy()
     u["place"] = u["suffixe"].map(PLACES)
     u["acces"] = u["suffixe"].str.startswith("EU")
     u["ligne_technique_gardee"] = u["ligne_technique"]
@@ -119,7 +132,7 @@ def main():
         sys.exit(__doc__)
     entree, sortie = args
     os.makedirs(sortie, exist_ok=True)
-    bilan = ["Univers, version 1" + (" (lecture stricte de R2)" if strict else ""), ""]
+    bilan = [f"Univers, version {VERSION}" + (" (lecture stricte de R2)" if strict else ""), ""]
     u = construire(charger(entree), bilan, strict)
     e = emetteurs(u, bilan)
     bilan += ["", "Émetteurs par place : actifs aujourd'hui / radiés depuis 2008"]
@@ -130,9 +143,9 @@ def main():
     t = e[~e["active"]].pivot_table(index="annee_radiation", columns="place", values="emetteur",
                                     aggfunc="count", fill_value=0)
     bilan += ["", "Émetteurs radiés par année (dernière cotation de l'émetteur sur les quatre places)", t.to_string()]
-    u.drop(columns=["racine"]).to_csv(os.path.join(sortie, "univers_lignes_v1.csv"), index=False)
-    e.to_csv(os.path.join(sortie, "univers_emetteurs_v1.csv"), index=False)
-    with open(os.path.join(sortie, "univers_bilan_v1.txt"), "w", encoding="utf-8") as f:
+    u.drop(columns=["racine"]).to_csv(os.path.join(sortie, f"univers_lignes_v{VERSION}.csv"), index=False)
+    e.to_csv(os.path.join(sortie, f"univers_emetteurs_v{VERSION}.csv"), index=False)
+    with open(os.path.join(sortie, f"univers_bilan_v{VERSION}.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(bilan) + "\n")
     print("\n".join(bilan))
 

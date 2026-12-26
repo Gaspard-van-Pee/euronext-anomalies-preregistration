@@ -1,0 +1,26 @@
+RIC,decision,motif
+NAI.AS,garder,« New » appartient au nom de la société (New Amsterdam Invest)
+NAITR.AS,garder,seconde ligne de New Amsterdam Invest ; « New » appartient au nom
+NSEN.AS,garder,« New » appartient au nom de la société (New Sources Energy)
+NEPLn.AS^D10,ecarter,ligne d'actions nouvelles de NR Nordic & Russia ; la ligne principale est NEPL.AS^J12
+NEPL.AS^J12,garder,ligne principale ; « NR » appartient au nom de la société
+URWn.AS^G19,ecarter,ligne d'actions jumelées nouvelles d'Unibail-Rodamco-Westfield
+QUICti.BR^B08,ecarter,strip VVPR (coupon fiscal belge) et non action
+DISTy.BR^F09,garder,ligne principale de Distrigaz jusqu'à sa radiation ; la lettre finale n'a pas le sens d'une ligne provisoire
+ARDPa.EUA,garder,seule ligne des Motocycles Ardoin ; la lettre finale n'a pas le sens d'une ligne provisoire
+OLDE.PA^D08,garder,« Old » appartient au nom de la société (Old England)
+EUFIn.PA^G08,ecarter,ligne d'actions nouvelles d'Eurofins ; la ligne principale EUFI.PA porte le PermID de la société européenne issue de la transformation
+EUFIn.PA^F09,ecarter,ligne d'actions nouvelles d'Eurofins (même motif)
+EUFIn.PA^G10,ecarter,ligne d'actions nouvelles d'Eurofins (même motif)
+EUFIn.PA^F11,ecarter,ligne d'actions nouvelles d'Eurofins (même motif)
+EUFIn.PA^D12,ecarter,ligne d'actions nouvelles d'Eurofins (même motif)
+EUFIn.PA^G13,ecarter,ligne d'actions nouvelles d'Eurofins (même motif)
+EUFIn.PA^F14,ecarter,ligne d'actions nouvelles d'Eurofins (même motif)
+VALTn.PA^F08,ecarter,ligne d'actions nouvelles de Valtech
+VALTy.PA^K13,garder,ligne de Valtech avant le regroupement ; la suite est VALT.PA^C17 sous un autre PermID
+BNSAn.PA^D10,garder,ligne principale de la Banque de Savoie jusqu'à sa radiation
+DINDn.PA^F10,ecarter,ligne d'actions nouvelles d'ADC SIIC ; la société est suivie par ALDV.PA sous un autre PermID
+DINDn.PA^H11,ecarter,ligne d'actions nouvelles d'ADC SIIC (même motif)
+MLNSW.PA^E13,garder,« New » appartient au nom de la société (New Star Worldwide Holdings)
+MLHAI.PA^E13,garder,« New » appartient au nom de la société (Hong Kong Haiguan New Materials)
+BROAn.PA^C19,garder,ligne principale de la Société des Brasseries de l'Ouest Africain
