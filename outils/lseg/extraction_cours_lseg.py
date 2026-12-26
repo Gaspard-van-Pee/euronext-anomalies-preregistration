@@ -16,16 +16,11 @@ Avant toute extraction, le contrôle D42 du dictionnaire est fait sur deux divis
 présenter de rupture à la date de la division ; le script s'arrête sinon.
 
 Le script reprend là où il s'est arrêté : un lot déjà enregistré n'est pas relu. Il suffit de relancer la cellule
-après une coupure. À la fin, tout est réuni dans extraction_cours.zip, à télécharger.
+après une coupure. À la fin, tout est réuni dans extraction_cours.csv.gz, à télécharger avec le journal.
+CodeBook refuse certains modules (os, par exemple) : le script n'importe que pandas et lseg.data.
 
 Fichier à déposer dans le même dossier de CodeBook : rics_univers_v1.1.txt (une cotation par ligne).
 """
-
-import glob
-import os
-import shutil
-import sys
-import time
 
 import pandas as pd
 
@@ -35,14 +30,27 @@ except ImportError:
     import refinitiv.data as ld
 
 LISTE = "rics_univers_v1.1.txt"
-DOSSIER = "cours"
-JOURNAL = os.path.join(DOSSIER, "journal_extraction_cours.txt")
+JOURNAL = "journal_extraction_cours.txt"
+CONTROLE = "controle_d42_conforme.txt"
+FINAL = "extraction_cours.csv.gz"
 DEBUT, FIN = "2007-01-01", "2025-12-31"
 TAILLE_LOT = 20
 ESSAIS = 3
 CHAMPS_TR = ["TR.TotalReturn.date", "TR.TotalReturn", "TR.CompanyMarketCap.date", "TR.CompanyMarketCap"]
 COLONNES = ["RIC", "date", "cours_brut", "volume_brut", "rend_total", "capi"]
 DIVISIONS = [("DAST.PA", "2021-07-07", 5), ("EUFI.PA", "2020-11-19", 10)]
+
+
+def existe(fichier):
+    try:
+        open(fichier).close()
+        return True
+    except OSError:
+        return False
+
+
+def nom_lot(k):
+    return f"cours_lot_{k:04d}.csv.gz"
 
 
 def noter(texte):
@@ -128,8 +136,6 @@ def avec_essais(fonction, ric):
             return fonction(ric), None
         except Exception as e:
             erreur = str(e).replace("\n", " ")[:300]
-            if essai < ESSAIS:
-                time.sleep(5 * essai)
     return None, erreur
 
 
@@ -157,22 +163,20 @@ def controle_d42():
 
 
 def main():
-    os.makedirs(DOSSIER, exist_ok=True)
-    if not os.path.exists(LISTE):
-        sys.exit(f"Fichier {LISTE} introuvable : le déposer dans le dossier de ce notebook.")
+    if not existe(LISTE):
+        raise SystemExit(f"Fichier {LISTE} introuvable : le déposer dans le dossier de ce notebook.")
     rics = sorted({l.strip() for l in open(LISTE, encoding="utf-8") if l.strip()})
     lots = [rics[i:i + TAILLE_LOT] for i in range(0, len(rics), TAILLE_LOT)]
     ld.open_session()
     noter(f"\nSéance du {pd.Timestamp.now():%Y-%m-%d %H:%M} : {len(rics)} cotations, {len(lots)} lots")
-    if not os.path.exists(os.path.join(DOSSIER, "controle_d42_conforme.txt")):
+    if not existe(CONTROLE):
         if not controle_d42():
             ld.close_session()
-            sys.exit("Contrôle D42 non conforme : extraction arrêtée. Envoyer le texte affiché.")
-        open(os.path.join(DOSSIER, "controle_d42_conforme.txt"), "w").write("conforme\n")
-    t0, faits, echecs_groupes = time.time(), 0, 0
+            raise SystemExit("Contrôle D42 non conforme : extraction arrêtée. Envoyer le texte affiché.")
+        open(CONTROLE, "w").write("conforme\n")
+    t0, faits, echecs_groupes = pd.Timestamp.now(), 0, 0
     for k, lot in enumerate(lots, start=1):
-        sortie = os.path.join(DOSSIER, f"lot_{k:04d}.csv.gz")
-        if os.path.exists(sortie):
+        if existe(nom_lot(k) + ".fini"):
             continue
         resultats, a_reprendre = {}, list(lot)
         if echecs_groupes < 3:
@@ -193,20 +197,20 @@ def main():
                 noter(f"  {ric} : aucune donnée")
         tables = [t for t in resultats.values() if len(t)]
         table = pd.concat(tables, ignore_index=True) if tables else pd.DataFrame(columns=COLONNES)
-        table.to_csv(sortie + ".tmp", index=False, compression="gzip")
-        os.replace(sortie + ".tmp", sortie)
+        table.to_csv(nom_lot(k), index=False, compression="gzip")
+        open(nom_lot(k) + ".fini", "w").write(f"{len(table)}\n")
         faits += 1
-        reste = sum(not os.path.exists(os.path.join(DOSSIER, f"lot_{i:04d}.csv.gz")) for i in range(1, len(lots) + 1))
-        minutes = (time.time() - t0) / 60
+        reste = sum(not existe(nom_lot(i) + ".fini") for i in range(1, len(lots) + 1))
+        minutes = (pd.Timestamp.now() - t0).total_seconds() / 60
         noter(f"Lot {k}/{len(lots)} enregistré ; {minutes:.0f} min pour {faits} lots ; reste {reste} lots, "
               f"environ {minutes / faits * reste:.0f} min")
     ld.close_session()
-    fichiers = sorted(glob.glob(os.path.join(DOSSIER, "lot_*.csv.gz")))
-    if len(fichiers) == len(lots):
-        n = sum(len(pd.read_csv(f, usecols=["RIC"])) for f in fichiers)
-        noter(f"Extraction complète : {len(fichiers)} lots, {n} lignes. Archive : extraction_cours.zip")
-        shutil.make_archive("extraction_cours", "zip", DOSSIER)
-        print("Terminé. Télécharger extraction_cours.zip et envoyer tout le texte affiché.")
+    if all(existe(nom_lot(k) + ".fini") for k in range(1, len(lots) + 1)):
+        tout = pd.concat([pd.read_csv(nom_lot(k)) for k in range(1, len(lots) + 1)], ignore_index=True)
+        tout.to_csv(FINAL, index=False, compression="gzip")
+        noter(f"Extraction complète : {len(lots)} lots, {len(tout)} lignes, {tout['RIC'].nunique()} cotations "
+              f"avec des données. Fichier : {FINAL}")
+        print(f"Terminé. Télécharger {FINAL} et {JOURNAL}, puis envoyer tout le texte affiché.")
 
 
 if __name__ == "__main__":
